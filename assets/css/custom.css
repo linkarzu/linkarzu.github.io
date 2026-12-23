@@ -158,3 +158,19 @@ h5 {
     font-size: 0.9rem;
   }
 }
+
+/* Home page cards: show the whole 16:9 thumbnail. The theme makes the image as
+   tall as the text next to it, which crops the sides on two-line titles */
+#post-list .card .preview-img {
+  aspect-ratio: 16 / 9;
+}
+
+@media (min-width: 768px) {
+  #post-list .post-preview > .col-md-5 {
+    width: 49%;
+  }
+
+  #post-list .post-preview > .col-md-7 {
+    width: 51%;
+  }
+}
