@@ -6,7 +6,7 @@ description: >-
   learning motions, text objects, and keymaps instead of fighting a full-blown
   codebase.
 image:
-  path: ./../../assets/img/imgs/250724-thux-neovim-ultimate-guide.avif
+  path: ./../../assets/img/imgs/261224-thux-neovim-ultimate-guide.avif
 date: '2025-07-23 06:00:00 +0000'
 categories:
   - neovim
