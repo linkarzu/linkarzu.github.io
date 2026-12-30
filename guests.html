@@ -1,0 +1,436 @@
+---
+layout: null
+permalink: /guests/
+sitemap: false
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://guest-topics.tailde096e.ts.net; base-uri 'none'; form-action 'none'">
+<title>Our livestream | linkarzu</title>
+<style>
+:root{--bg:#1b1b1e;--line:#36363c;--text:#cfcfd5;--head:#f2f2f4;--dim:#a3a3ad;--green:#37F499;--red:#f16c75}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 "Source Sans 3","Source Sans Pro",-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px 12px 52px}
+h1,h2{color:var(--head);margin:0;line-height:1.3}h1{font-size:20px}h2{font-size:16px;flex:1 1 240px;min-width:0}
+p{margin:2px 0 8px}.dim{color:var(--dim)}.error{color:#ff9b9b}
+.gate{max-width:340px;margin:16vh auto 0}label{display:block;margin:0 0 4px;color:var(--head)}
+input,textarea{width:100%;background:#151517;color:var(--head);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+textarea{resize:none;min-height:33px;display:block;field-sizing:content}
+button{font:inherit;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--text);padding:2px 9px;cursor:pointer}
+button:hover{border-color:var(--dim)}:focus-visible{outline:1px solid var(--dim);outline-offset:1px}
+.main{background:var(--green);color:#10241a;border-color:var(--green);font-weight:600}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.fold{border:0;padding:3px 0;width:100%;text-align:left;font-weight:600;color:var(--head);display:flex;gap:7px}
+.fold::before{content:"▾";color:var(--dim);flex:none;width:12px}.fold[aria-expanded=false]::before{content:"▸"}
+.topic{border:1px solid var(--line);border-radius:8px;padding:5px 10px;margin-top:6px}
+.talk{border-color:var(--green)}.skipped,.off{border-color:var(--red)}
+.body{padding:2px 0 5px 19px}
+.picks{display:flex;gap:4px;font-size:14px}
+.pick[aria-pressed=true]{background:var(--green);color:#10241a;border-color:var(--green)}
+.pick.no[aria-pressed=true]{background:var(--red);color:#2a0d10;border-color:var(--red)}
+.skipped .fold span,.finished{text-decoration:line-through}.skipped .fold span,.finished{color:var(--dim)}
+ul{margin:0 0 5px;padding-left:16px}li.plain{list-style:none;margin-left:-16px}
+.box{position:relative}.box+*,.gap{margin-top:5px}
+.tools{position:absolute;right:3px;top:3px;display:none}.box:focus-within .tools{display:flex}.box:focus-within textarea{padding-right:96px}
+.tools button{width:30px;height:26px;padding:0;line-height:1;border:0;background:#151517;color:var(--dim)}.tools button:hover{color:var(--head)}
+.tools button:first-child{font-size:24px}
+.from{color:var(--green)}
+#saved{position:fixed;left:0;right:0;bottom:0;padding:4px;text-align:center;background:#151517;border-top:1px solid var(--line);color:var(--dim);font-size:13px}
+@media (max-width:760px){input,textarea{font-size:16px}h2{flex-basis:100%}.topic{padding:5px 8px}.body{padding-left:4px}.picks{padding-left:4px}.pick{padding:4px 10px}.closed .picks{display:none}.tools button{width:34px;height:30px}.box:focus-within textarea{padding-right:108px}}
+</style>
+</head>
+<body>
+<main>
+<form class="gate" id="gate">
+  <h1>Our livestream</h1>
+  <p>Christian sent you a code with this link.</p>
+  <label for="code">Your code</label>
+  <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+  <p><button class="main" id="open">Open the topics</button></p>
+  <p class="error" id="error" role="alert"></p>
+</form>
+<section id="page" hidden>
+  <div class="head"><h1 id="title" style="flex:1"></h1><button id="folds"></button></div>
+  <p><span id="intro"></span> Tell me what you'd rather skip, or write a comment. Everything saves by itself.</p>
+  <article class="topic"><h2>Please keep it short</h2>
+    <p>I read this live while we talk, so a few words per bullet are perfect. You can tell the whole story on the stream.</p></article>
+  <div id="top"></div>
+  <div id="list"></div>
+  <div id="bottom"></div>
+</section>
+</main>
+<div id="saved" role="status" hidden></div>
+<script>
+// The link says which guest this is, and the code opens it. The service runs in my home swarm.
+// This page writes only the part "guest", and reads "topics" (guest_page.py writes it).
+const $ = id => document.getElementById(id);
+const SERVICE = "https://guest-topics.tailde096e.ts.net", POLL = 2000;
+let code, topics, topicsTag = "", timer, saving = false, dirty = false;
+let guest = {picks: {}, comments: {}, offLimits: "", own: [], applied: []};
+const cards = new Map(), boxes = new Map();
+
+function api(part, options = {}, headers = {}) {
+  return fetch(`${SERVICE}/guests/${location.hash.slice(1)}/${part}`, {cache: "no-store", ...options,
+    headers: {Authorization: `Bearer ${code}`, ...headers}});
+}
+
+async function loadTopics() {
+  const answer = await api("topics", {}, topicsTag ? {"If-None-Match": topicsTag} : {});
+  if (answer.status === 304) return false;
+  if (!answer.ok) throw new Error(String(answer.status));
+  topicsTag = answer.headers.get("ETag") || "";
+  topics = await answer.json();
+  return true;
+}
+
+async function loadGuest() {
+  const answer = await api("guest");
+  if (!answer.ok) throw new Error(String(answer.status));
+  const saved = await answer.json();
+  guest = {picks: saved.picks || {}, comments: saved.comments || {}, offLimits: saved.offLimits || "", own: saved.own || [], applied: saved.applied || []};
+}
+
+function changed() {
+  dirty = true;
+  $("saved").textContent = "Saving...";
+  clearTimeout(timer);
+  timer = setTimeout(save, 1000);
+}
+
+async function save() {
+  if (saving || !dirty) return;
+  saving = true;
+  dirty = false;
+  let wait = 0;
+  try {
+    const answer = await api("guest", {method: "PUT", body: JSON.stringify(guest)}, {"Content-Type": "application/json"});
+    if (!answer.ok) throw new Error(String(answer.status));
+  } catch {
+    wait = 5000;
+  }
+  saving = false;
+  if (wait) {
+    dirty = true;
+    $("saved").textContent = "Not saved yet, trying again. Keep this page open";
+  }
+  clearTimeout(timer);
+  if (dirty) timer = setTimeout(save, wait || 500);
+  else $("saved").textContent = "All changes saved";
+}
+
+function el(name, props = {}, ...children) {
+  const node = Object.assign(document.createElement(name), props);
+  node.append(...children);
+  return node;
+}
+
+// Guests see real bullets while they write, and the file gets Markdown ones.
+const toDots = text => text.replace(/^( *)[-*] /gm, "$1• ");
+const toDashes = text => text.replace(/^( *)• /gm, "$1- ");
+const BULLET = /^( *)• /;
+
+function makeBox(name, value, placeholder, onchange) {
+  const area = el("textarea", {value: toDots(value), maxLength: 4000, placeholder});
+  const report = () => onchange(/^[\s•]*$/.test(area.value) ? "" : toDashes(area.value));
+  // An empty box starts with a bullet when they go in, and is empty again if they leave without writing
+  area.addEventListener("focus", () => { if (!area.value) area.setRangeText("• ", 0, 0, "end"); });
+  area.addEventListener("blur", () => { if (/^[\s•]*$/.test(area.value)) area.value = ""; setTimeout(applyDeletes); });
+  // The whole lines the cursor or the selection touches
+  const range = () => {
+    const from = area.value.lastIndexOf("\n", area.selectionStart - 1) + 1;
+    const end = area.value.indexOf("\n", area.selectionEnd);
+    return [from, end < 0 ? area.value.length : end];
+  };
+  const edit = change => {
+    const [from, to] = range(), cursor = area.selectionEnd;
+    const before = area.value.slice(from, to), after = change(before.split("\n"), from).join("\n");
+    area.focus();
+    if (after === before) return;
+    area.setRangeText(after, from, to, "preserve");
+    const place = Math.max(from, cursor + after.length - before.length);
+    area.setSelectionRange(place, place);
+    report();
+  };
+  const bullets = () => edit(lines => lines.every(line => BULLET.test(line))
+    ? lines.map(line => line.replace(BULLET, "")) : lines.map(line => BULLET.test(line) ? line : "• " + line.trimStart()));
+  // A bullet goes at most one level under the one above it, or Markdown breaks
+  const indent = () => edit((lines, from) => {
+    const above = area.value.slice(0, from).split("\n").at(-2) || "";
+    let limit = BULLET.test(above) ? above.match(BULLET)[1].length + 2 : 0;
+    return lines.map(line => {
+      const found = line.match(BULLET);
+      if (!found) { limit = 0; return line; }
+      const depth = Math.max(found[1].length, Math.min(found[1].length + 2, limit));
+      limit = depth + 2;
+      return " ".repeat(depth) + line.trimStart();
+    });
+  });
+  const outdent = () => edit(lines => lines.map(line => BULLET.test(line) ? line.replace(/^ {1,2}/, "") : line));
+  const current = () => area.value.slice(...range());
+
+  area.addEventListener("beforeinput", event => {
+    if (!area.value && event.inputType === "insertText") area.setRangeText("• ", 0, 0, "end");
+    const enter = event.inputType === "insertLineBreak" || event.inputType === "insertParagraph";
+    const from = range()[0], found = current().match(BULLET);
+    if (!enter || !found || area.selectionStart < from + found[0].length) return;
+    event.preventDefault();
+    if (current() === found[0]) return edit(() => [""]);
+    area.setRangeText("\n" + found[0], area.selectionStart, area.selectionEnd, "end");
+    report();
+  });
+  area.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || !BULLET.test(current()) || (event.shiftKey && !current().startsWith(" "))) return;
+    event.preventDefault();
+    (event.shiftKey ? outdent : indent)();
+  });
+  area.addEventListener("input", () => {
+    const dotted = toDots(area.value);
+    if (dotted !== area.value) {
+      const cursor = area.selectionEnd;
+      area.value = dotted;
+      area.setSelectionRange(cursor, cursor);
+    }
+    report();
+  });
+  const tool = (text, name, run) => {
+    const button = el("button", {type: "button", textContent: text, title: name, onclick: run, onmousedown: event => event.preventDefault()});
+    button.setAttribute("aria-label", name);
+    return button;
+  };
+  const tools = el("div", {className: "tools"}, tool("•", "Bullets", bullets), tool("⇤", "Outdent", outdent), tool("⇥", "Indent", indent));
+  const label = text => area.setAttribute("aria-label", text);
+  label(name);
+  return {node: el("div", {className: "box"}, area, tools), label, busy: () => document.activeElement === area,
+    set(text) { area.value = toDots(text); report(); }};
+}
+
+// What Christian deletes from the guest's text comes in "topics". It's taken out here once, never while they write in that box
+const loose = text => text.replace(/[\\*_]/g, "");
+const keyOf = line => loose(line.replace(/^\s*[-*+•](?: |$)/, "").split(/\s+/).filter(Boolean).join(" ")
+  .replace(/^(?:(?:\[[ xX]\]|#+|>+|[-*+])(?: |$))+/, "").replace(/^(~~?)(.+)\1$/, "$2").trim());
+function applyDeletes() {
+  if (!topics) return;
+  const deleted = topics.deleted || [];
+  let did = false;
+  for (const item of deleted) {
+    if (guest.applied.includes(item.id)) continue;
+    if (item.text === null) {
+      if (cards.get(item.topic)?.node.contains(document.activeElement)) continue;
+      guest.own = guest.own.filter(entry => entry.id !== item.topic);
+    } else {
+      const box = boxes.get(item.topic);
+      if (!box || box.busy()) continue;
+      const own = guest.own.find(entry => entry.id === item.topic);
+      const rows = ((item.topic === "off-limits" ? guest.offLimits : own ? own.description : guest.comments[item.topic]) || "").split("\n");
+      const at = rows.findIndex(row => keyOf(row) === loose(item.text));
+      if (at < 0) continue;
+      rows.splice(at, 1);
+      // What was nested under it moves up, like in the file
+      let limit = 0;
+      box.set(rows.map(row => {
+        const found = row.match(/^( *)- /);
+        if (!found) { limit = 0; return row; }
+        const depth = Math.min(found[1].length, limit);
+        limit = depth + 2;
+        return " ".repeat(depth) + row.trimStart();
+      }).join("\n"));
+    }
+    guest.applied = guest.applied.filter(id => deleted.some(entry => entry.id === id)).concat(item.id);
+    did = true;
+  }
+  if (did) { changed(); draw(); }
+}
+
+// A heading that opens and closes what's inside, like a fold in an editor
+const folds = new Set();
+function makeFold(title, ...inside) {
+  const text = el("span"), button = el("button", {className: "fold"}, text), body = el("div", {className: "body"}, ...inside);
+  const head = el("div", {className: "head"}, el("h2", {}, button)), node = el("article", {className: "topic"}, head, body);
+  const fold = {node, head, body, title(value) { text.textContent = value; }, open(value) {
+    body.hidden = !value;
+    node.classList.toggle("closed", !value);
+    button.setAttribute("aria-expanded", value);
+    $("folds").textContent = anyOpen() ? "Close all" : "Open all";
+  }, isOpen: () => !body.hidden};
+  button.onclick = () => fold.open(body.hidden);
+  folds.add(fold);
+  fold.title(title);
+  fold.open(true);
+  return fold;
+}
+const anyOpen = () => [...folds].some(fold => fold.node.isConnected && !fold.node.hidden && fold.isOpen());
+$("folds").onclick = () => {
+  const open = !anyOpen();
+  for (const fold of folds) fold.open(open);
+};
+
+function line(item) {
+  const row = el("li", {className: (item.done ? "finished" : "") + (item.depth < 0 ? " plain" : ""), textContent: item.text});
+  if (item.depth > 0) row.style.marginLeft = item.depth * 16 + "px";
+  return row;
+}
+
+// A title and its lines, hidden when there are none
+function lines(title, className) {
+  const list = el("ul"), node = el("div", {className: "gap", hidden: true}, el("span", {className, textContent: title}), list);
+  return {node, update(items) {
+    list.replaceChildren(...items.map(line));
+    node.hidden = !items.length;
+  }};
+}
+
+// Cards stay in place when topics change, so a guest who is typing keeps the cursor.
+function makeCard(id, own) {
+  const questions = el("ul"), answers = lines("Christian", "from"), discussed = lines("Already discussed", "dim");
+  const fold = makeFold("", questions);
+  let box;
+  if (own) {
+    const item = guest.own.find(entry => entry.id === id);
+    const title = el("input", {value: item.text, maxLength: 200, autocomplete: "off",
+      oninput() { item.text = title.value; fold.title(title.value); changed(); }});
+    title.setAttribute("aria-label", "Title of your topic");
+    box = makeBox("Description", item.description || "", "What would you like to say about it?",
+      text => { item.description = text; changed(); });
+    fold.node.classList.add("talk");
+    fold.head.append(el("div", {className: "picks"}, el("button", {textContent: "Remove", onclick() {
+      guest.own = guest.own.filter(entry => entry.id !== id);
+      changed();
+      draw();
+    }})));
+    fold.body.prepend(title);
+    box.node.classList.add("gap");
+  } else {
+    // Two states: one is always on, and tapping either button switches to the other
+    const yes = el("button", {className: "pick", textContent: "Let's talk about it"});
+    const no = el("button", {className: "pick no", textContent: "Skip it"});
+    const paint = () => {
+      const skip = guest.picks[id] === "no";
+      yes.setAttribute("aria-pressed", !skip);
+      no.setAttribute("aria-pressed", skip);
+      fold.node.classList.toggle("talk", !skip);
+      fold.node.classList.toggle("skipped", skip);
+      fold.open(!skip);
+    };
+    yes.onclick = no.onclick = () => {
+      guest.picks[id] = guest.picks[id] === "no" ? "yes" : "no";
+      paint();
+      changed();
+    };
+    paint();
+    box = makeBox("Comment", guest.comments[id] || "", "Write a comment, if you want", text => {
+      guest.comments[id] = text;
+      guest.picks[id] = guest.picks[id] || "yes";
+      changed();
+    });
+    fold.head.append(el("div", {className: "picks"}, yes, no));
+  }
+  boxes.set(id, box);
+  fold.body.append(box.node, discussed.node, answers.node);
+  return {node: fold.node, remove() { folds.delete(fold); fold.node.remove(); }, update(topic) {
+    if (!own) fold.title(topic.title);
+    else if (!fold.titled) { fold.titled = true; fold.title(topic.title); }
+    questions.replaceChildren(...(topic.questions || []).map(line));
+    questions.hidden = !questions.children.length;
+    discussed.update((topic.discussed || []).map(text => ({text, depth: 0, done: true})));
+    answers.update(topic.answers || []);
+    box.label((own ? "Description of: " : "Comment about: ") + topic.title);
+  }};
+}
+
+const notes = el("ul"), done = el("ul");
+const notesFold = makeFold("Christian's notes", notes), doneFold = makeFold("Already discussed", done);
+
+function drawFixed() {
+  const off = makeFold("What shouldn't we talk about?");
+  const paint = () => off.node.classList.toggle("off", !!guest.offLimits.trim());
+  const box = makeBox("What shouldn't we talk about?", guest.offLimits, "This only goes to Christian, so he knows before the show",
+    text => { guest.offLimits = text; paint(); changed(); });
+  boxes.set("off-limits", box);
+  off.body.append(box.node);
+  paint();
+
+  const title = el("input", {id: "new", maxLength: 200, autocomplete: "off", placeholder: "Title"});
+  const about = el("div", {className: "gap"});
+  let text = "";
+  const clear = () => {
+    title.value = text = "";
+    about.replaceChildren(makeBox("Description", "", "Description, if you want", value => { text = value; }).node);
+  };
+  title.setAttribute("aria-label", "Title");
+  clear();
+  const add = makeFold("Something else you want to talk about?", title, about, el("button", {id: "add", className: "main gap", textContent: "Add this topic", onclick() {
+    if (!title.value.trim()) return title.focus();
+    guest.own.push({id: "own-" + crypto.randomUUID().slice(0, 8), text: title.value.trim(), description: text});
+    clear();
+    changed();
+    draw();
+  }}));
+  off.node.id = "off";
+  $("top").replaceChildren(off.node, notesFold.node);
+  $("bottom").replaceChildren(doneFold.node, add.node);
+}
+
+function draw() {
+  notes.replaceChildren(...(topics.notes || []).map(line));
+  notesFold.node.hidden = !notes.children.length;
+  done.replaceChildren(...(topics.done || []).map(text => line({text, depth: 0, done: true})));
+  doneFold.node.hidden = !done.children.length;
+  $("title").textContent = topics.title;
+  $("intro").textContent = topics.intro && topics.intro.replace(/([^.!?])$/, "$1.");
+  const mine = new Set(guest.own.map(item => item.id));
+  const known = new Map(topics.topics.map(topic => [topic.id, topic]));
+  const wanted = topics.topics.filter(topic => !topic.id.startsWith("own-"))
+    .concat(guest.own.map(item => known.get(item.id) || {id: item.id, title: item.text}));
+  const ids = new Set(wanted.map(topic => topic.id));
+  for (const [id, card] of cards) if (!ids.has(id)) { card.remove(); cards.delete(id); boxes.delete(id); }
+  wanted.forEach((topic, index) => {
+    if (!cards.has(topic.id)) cards.set(topic.id, makeCard(topic.id, mine.has(topic.id)));
+    const card = cards.get(topic.id), place = $("list").children[index];
+    card.update(topic);
+    if (place !== card.node) $("list").insertBefore(card.node, place || null);
+  });
+  $("folds").textContent = anyOpen() ? "Close all" : "Open all";
+}
+
+async function poll() {
+  try { if (!document.hidden && await loadTopics()) { draw(); applyDeletes(); } } catch { /* the next one tries again */ }
+  setTimeout(poll, POLL);
+}
+
+$("gate").onsubmit = async event => {
+  event.preventDefault();
+  $("error").textContent = "";
+  $("open").disabled = true;
+  $("open").textContent = "Opening...";
+  try {
+    code = $("code").value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!/^#[a-z0-9]{12,40}$/.test(location.hash)) throw new Error("This link isn't complete. Copy it again from Christian's message.");
+    try { await Promise.all([loadTopics(), loadGuest()]); }
+    catch (error) {
+      throw new Error({401: "That code isn't right. Check it in Christian's message.",
+        404: "This link doesn't work anymore. Ask Christian for a new one.",
+        429: "Too many wrong codes. Wait 15 minutes and try again."}[error.message]
+        || "The topics didn't load. Check your connection and try again.");
+    }
+    $("gate").hidden = true;
+    $("page").hidden = $("saved").hidden = false;
+    $("saved").textContent = "All changes saved";
+    drawFixed();
+    draw();
+    applyDeletes();
+    setTimeout(poll, POLL);
+  } catch (error) { $("error").textContent = error.message; }
+  $("open").disabled = false;
+  $("open").textContent = "Open the topics";
+};
+
+addEventListener("beforeunload", event => { if (dirty || saving) event.preventDefault(); });
+</script>
+</body>
+</html>
