@@ -36,6 +36,12 @@
       {%- capture new_url -%}{{ img_url }}{%- endcapture -%}
 
       {% assign seo_tags = seo_tags | replace: old_url, new_url %}
+
+      {% assign src_first_char = src | slice: 0 %}
+      {% unless src_first_char == '/' %}
+        {%- capture broken_url -%}{{ page.url | append: src | absolute_url }}{%- endcapture -%}
+        {% assign seo_tags = seo_tags | replace: broken_url, old_url %}
+      {% endunless %}
     {% endunless %}
 
   {% elsif site.social_preview_image %}
